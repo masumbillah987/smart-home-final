@@ -1,0 +1,6 @@
+{
+  "name": "Smart Home Pro Control",
+  "description": "Mobile-ready Smart Home controller for ESP local WiFi and cloud MQTT devices, with Bengali/English/Hindi voice control, IR learning, and Android APK/PWA packaging.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

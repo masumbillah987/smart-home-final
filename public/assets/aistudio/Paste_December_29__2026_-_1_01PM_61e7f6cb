@@ -1,0 +1,2154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>Smart Home | Pro Control</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+        html, body {
+            background: radial-gradient(ellipse at 20% 30%, #0b1120, #030712);
+            color: #fff; font-family: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+            min-height: 100vh; overflow-x: hidden; -webkit-font-smoothing: antialiased;
+        }
+        body::before {
+            content: ''; position: fixed; inset: 0;
+            background: radial-gradient(circle at 60% 40%, rgba(56, 189, 248, 0.08) 0%, transparent 60%);
+            pointer-events: none; z-index: 0;
+        }
+        .screen {
+            position: relative; z-index: 2; min-height: 100vh;
+            padding: 24px 20px; display: flex; justify-content: center; align-items: center;
+        }
+        .screen.top { align-items: flex-start; padding-top: 24px; }
+        .container { width: 100%; max-width: 480px; }
+
+        .loading-wrap {
+            position: fixed; inset: 0; z-index: 9999;
+            background: radial-gradient(ellipse at 20% 30%, #0b1120, #030712);
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            transition: opacity 0.4s ease, visibility 0.4s;
+        }
+        .loading-wrap.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+        .loading-spinner {
+            width: 56px; height: 56px;
+            border: 3px solid rgba(56,189,248,0.2);
+            border-top-color: #38bdf8; border-radius: 50%;
+            animation: spin 0.9s linear infinite;
+        }
+        @keyframes spin { to { transform: rotate(360deg); } }
+        .loading-text { margin-top: 20px; font-size: 0.85rem; color: #94a3b8; font-weight: 500; }
+        .loading-logo { font-size: 44px; margin-bottom: 22px; animation: float 3s ease-in-out infinite; }
+        @keyframes float { 0%,100%{transform:translateY(0);} 50%{transform:translateY(-8px);} }
+
+        .setup-wrapper { width: 100%; max-width: 420px; text-align: center; }
+        .logo-ring {
+            width: 90px; height: 90px; margin: 0 auto 16px; border-radius: 50%;
+            background: linear-gradient(135deg, rgba(56,189,248,0.15), rgba(139,92,246,0.15));
+            border: 2px solid rgba(56,189,248,0.3);
+            display: flex; align-items: center; justify-content: center; font-size: 44px;
+            box-shadow: 0 0 40px rgba(56,189,248,0.25); animation: float 3s ease-in-out infinite;
+        }
+        .setup-title {
+            font-size: 2rem; font-weight: 800;
+            background: linear-gradient(135deg, #fff, #94a3f8 60%, #38bdf8);
+            -webkit-background-clip: text; background-clip: text; color: transparent;
+            letter-spacing: -0.5px; margin-bottom: 6px;
+        }
+        .setup-badge {
+            display: inline-block; font-size: 0.62rem; font-weight: 700;
+            background: rgba(56,189,248,0.18); color: #7dd3fc;
+            padding: 4px 14px; border-radius: 20px; letter-spacing: 2px;
+            border: 1px solid rgba(56,189,248,0.3); margin-bottom: 24px;
+        }
+        .step-card {
+            background: rgba(18,25,45,0.7); backdrop-filter: blur(16px);
+            border-radius: 18px; padding: 16px; margin-bottom: 14px;
+            border: 1.5px solid rgba(56,189,248,0.2);
+            text-align: left; transition: all 0.3s ease;
+        }
+        .step-card.completed { border-color: rgba(34,197,94,0.4); background: rgba(15,35,20,0.5); }
+        .step-label {
+            display: flex; align-items: center; gap: 10px;
+            font-size: 0.78rem; font-weight: 700; color: #94a3b8;
+            text-transform: uppercase; letter-spacing: 0.5px;
+            margin-bottom: 12px;
+        }
+        .step-number {
+            width: 24px; height: 24px; border-radius: 50%;
+            background: rgba(56,189,248,0.15); color: #7dd3fc;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 0.72rem; font-weight: 800;
+        }
+        .step-card.completed .step-number { background: rgba(34,197,94,0.25); color: #4ade80; }
+        .step-card.completed .step-label { color: #4ade80; }
+        .name-input-wrap { display: flex; gap: 8px; }
+        .name-input-wrap input, .form-group input {
+            flex: 1; padding: 12px 16px; background: rgba(15,23,42,0.7);
+            border: 1.5px solid #334155; border-radius: 14px; color: #fff;
+            font-size: 0.9rem; font-family: inherit; width: 100%;
+        }
+        .name-input-wrap input:focus, .form-group input:focus { outline: none; border-color: #38bdf8; }
+        .name-input-wrap button {
+            padding: 12px 18px; background: linear-gradient(135deg, #38bdf8, #0284c7);
+            border: none; border-radius: 14px; color: #fff;
+            font-weight: 700; font-size: 0.82rem; cursor: pointer; font-family: inherit;
+        }
+        .name-input-wrap button:active { transform: scale(0.96); }
+        .greeting { font-size: 0.78rem; color: #7dd3fc; margin-top: 8px; margin-left: 4px; min-height: 1em; }
+        .wifi-hint-card {
+            display: flex; align-items: center; gap: 12px;
+            padding: 12px; background: rgba(15,23,42,0.5); border-radius: 14px;
+            margin-bottom: 12px;
+        }
+        .wifi-hint-icon { font-size: 22px; }
+        .wifi-hint-text { font-size: 0.78rem; color: #cbd5e1; line-height: 1.45; flex: 1; }
+        .wifi-hint-text strong { color: #7dd3fc; }
+        .hotspot-status {
+            display: flex; align-items: center; gap: 12px;
+            padding: 12px; border-radius: 14px;
+            background: rgba(15,23,42,0.5);
+            border: 1.5px solid rgba(56,189,248,0.2);
+            transition: all 0.3s;
+        }
+        .hotspot-status.scanning { border-color: rgba(245,158,11,0.4); background: rgba(30,25,15,0.6); }
+        .hotspot-status.found { border-color: rgba(34,197,94,0.5); background: rgba(15,35,20,0.6); }
+        .hotspot-status.not-found { border-color: rgba(239,68,68,0.4); background: rgba(35,15,15,0.6); }
+        .hs-icon { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0; }
+        .scanning .hs-icon { background: rgba(245,158,11,0.2); }
+        .found .hs-icon { background: rgba(34,197,94,0.25); }
+        .not-found .hs-icon { background: rgba(239,68,68,0.2); }
+        .spinner {
+            width: 16px; height: 16px; border: 2.5px solid rgba(245,158,11,0.3);
+            border-top-color: #f59e0b; border-radius: 50%; animation: spin 0.7s linear infinite;
+        }
+        .hs-title { font-size: 0.85rem; font-weight: 700; }
+        .hs-sub { font-size: 0.7rem; color: #94a3b8; margin-top: 2px; line-height: 1.35; }
+        .found .hs-title { color: #4ade80; }
+        .not-found .hs-title { color: #f87171; }
+        .scanning .hs-title { color: #fbbf24; }
+        .button-stack { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+        .btn-primary, .btn-continue, .btn-skip, .btn-scan {
+            width: 100%; padding: 14px; border-radius: 14px;
+            font-weight: 700; font-size: 0.9rem; cursor: pointer; font-family: inherit;
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            transition: all 0.2s; border: none;
+        }
+        .btn-primary { background: linear-gradient(135deg, #38bdf8, #0284c7); color: #fff; box-shadow: 0 6px 18px rgba(56,189,248,0.3); }
+        .btn-primary:active { transform: scale(0.97); }
+        .btn-scan {
+            background: linear-gradient(135deg, #334155, #1e293b);
+            border: 1.5px solid rgba(56,189,248,0.25); color: #e2e8f0;
+        }
+        .btn-scan:active { transform: scale(0.97); background: #475569; }
+        .btn-continue { background: linear-gradient(135deg, #22c55e, #16a34a); color: #fff; box-shadow: 0 6px 20px rgba(34,197,94,0.35); }
+        .btn-continue:active { transform: scale(0.97); }
+        .btn-skip { background: transparent; border: 1.5px solid #334155; color: #94a3b8; font-size: 0.8rem; font-weight: 600; padding: 12px; }
+        .btn-skip:active { background: rgba(51,65,85,0.5); }
+
+        .dash-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+        .dash-brand h1 {
+            font-size: 1.35rem; font-weight: 800;
+            background: linear-gradient(135deg, #fff, #94a3f8);
+            -webkit-background-clip: text; background-clip: text; color: transparent;
+        }
+        .mode-badge {
+            display: inline-block; font-size: 0.6rem; font-weight: 800;
+            padding: 3px 10px; border-radius: 20px; letter-spacing: 1px; margin-top: 4px;
+        }
+        .mode-badge.local { background: rgba(34,197,94,0.2); color: #4ade80; border: 1px solid rgba(34,197,94,0.4); }
+        .mode-badge.remote { background: rgba(56,189,248,0.2); color: #7dd3fc; border: 1px solid rgba(56,189,248,0.4); }
+        .mode-badge.offline { background: rgba(239,68,68,0.2); color: #fca5a5; border: 1px solid rgba(239,68,68,0.4); }
+        .header-actions { display: flex; gap: 8px; }
+        .icon-btn {
+            background: rgba(30,41,59,0.7); backdrop-filter: blur(8px); border: none;
+            padding: 8px 14px; border-radius: 20px; font-weight: 600; cursor: pointer;
+            color: white; font-size: 0.72rem; font-family: inherit; transition: all 0.15s;
+        }
+        .icon-btn:active { transform: scale(0.94); }
+        .voice-btn {
+            background: linear-gradient(135deg, #8b5cf6, #7c3aed);
+            padding: 8px 12px;
+            font-size: 1rem;
+            position: relative;
+        }
+        .voice-btn.listening {
+            background: linear-gradient(135deg, #ef4444, #dc2626);
+            animation: voicePulse 1s ease-in-out infinite;
+            box-shadow: 0 0 25px rgba(239,68,68,0.7);
+        }
+        .voice-btn.always-on {
+            background: linear-gradient(135deg, #22c55e, #16a34a);
+            box-shadow: 0 0 20px rgba(34,197,94,0.6);
+        }
+        .voice-btn.always-on.listening {
+            background: linear-gradient(135deg, #ef4444, #dc2626);
+        }
+        .voice-btn.always-on.paused {
+            background: linear-gradient(135deg, #64748b, #475569);
+        }
+        @keyframes voicePulse {
+            0%,100% { transform: scale(1); }
+            50% { transform: scale(1.08); }
+        }
+        .voice-btn.unsupported { opacity: 0.4; cursor: not-allowed; }
+
+        .mode-status {
+            display: flex; align-items: center; justify-content: center; gap: 8px;
+            padding: 10px; margin-bottom: 14px; border-radius: 14px;
+            background: rgba(15,23,42,0.6); font-size: 0.75rem; font-weight: 600;
+            border: 1px solid rgba(56,189,248,0.15);
+        }
+        .status-dot { width: 8px; height: 8px; border-radius: 50%; animation: pulse 1.5s infinite; }
+        .dot-online { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+        .dot-offline { background: #ef4444; }
+        .dot-warn { background: #f59e0b; box-shadow: 0 0 8px #f59e0b; }
+        @keyframes pulse { 0%,100%{opacity:1;transform:scale(1);} 50%{opacity:.5;transform:scale(1.2);} }
+
+        .card {
+            background: rgba(18,25,45,0.65); backdrop-filter: blur(16px);
+            border-radius: 22px; padding: 18px; margin-bottom: 14px;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.05);
+        }
+        .card-title {
+            font-size: 1rem; font-weight: 700; color: #a5f3fc; margin-bottom: 14px;
+            display: flex; align-items: center; gap: 8px;
+            border-left: 3px solid #38bdf8; padding-left: 10px;
+        }
+        .fan-container { display: flex; justify-content: center; margin: 8px 0; }
+        .fan-icon { width: 84px; height: 84px; fill: #64748b; transition: all 0.2s; }
+        .spinning { animation: spinFan 0.7s linear infinite; fill: #22c55e !important; filter: drop-shadow(0 0 10px #22c55e); }
+        @keyframes spinFan { 100% { transform: rotate(360deg); } }
+        .status-text {
+            text-align: center; font-size: 0.82rem; font-weight: 600;
+            background: rgba(15,23,42,0.6); padding: 6px 16px; border-radius: 20px;
+            display: block; width: fit-content; margin: 8px auto;
+        }
+        .button-group { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0 6px; }
+        .ctrl-btn {
+            padding: 13px; border-radius: 40px; font-weight: 700; background: #334155;
+            border: none; color: white; cursor: pointer; transition: 0.15s;
+            font-size: 0.82rem; font-family: inherit;
+        }
+        .ctrl-btn:active { transform: scale(0.95); }
+        .ctrl-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+        .active-on { background: #22c55e !important; box-shadow: 0 0 14px rgba(34,197,94,0.5); }
+        .active-off { background: #ef4444 !important; box-shadow: 0 0 14px rgba(239,68,68,0.4); }
+        .light-item {
+            background: rgba(15,23,42,0.5); border-radius: 18px; padding: 14px;
+            margin-top: 10px; border: 1px solid rgba(56,189,248,0.15);
+        }
+        .light-label { font-size: 0.9rem; font-weight: 700; margin-bottom: 8px; display: flex; align-items: center; gap: 8px; }
+        .light-glow { color: #fbbf24; text-shadow: 0 0 8px #f59e0b; }
+        .slider-container { margin-top: 10px; padding: 6px 0; }
+        .slider-label { display: flex; justify-content: space-between; font-size: 0.72rem; color: #94a3b8; margin-bottom: 6px; }
+        input[type="range"] { width: 100%; height: 5px; border-radius: 10px; background: #334155; -webkit-appearance: none; }
+        input[type="range"]:disabled { opacity: 0.4; }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%;
+            background: #22c55e; cursor: pointer; box-shadow: 0 0 8px #22c55e; border: 2px solid white;
+        }
+
+        .form-group { margin-bottom: 14px; }
+        .form-group label { display: block; font-size: 0.72rem; font-weight: 700; color: #cbd5e1; margin-bottom: 6px; margin-left: 4px; }
+        .ir-item { display: flex; gap: 8px; align-items: center; margin: 8px 0; }
+        .ir-name { flex: 0 0 88px; font-size: 0.72rem; color: #cbd5e1; font-weight: 600; }
+        .ir-code {
+            flex: 1; min-width: 0; padding: 8px 6px; background: rgba(15,23,42,0.7);
+            border: 1px solid #334155; border-radius: 8px; color: #4ade80;
+            font-family: monospace; font-size: 0.68rem; text-align: center;
+        }
+        .ir-learn {
+            padding: 8px 12px; border-radius: 8px; background: #8b5cf6; color: white;
+            border: none; font-weight: 700; font-size: 0.7rem; cursor: pointer;
+            flex-shrink: 0; font-family: inherit;
+        }
+        .ir-learn:active { transform: scale(0.94); }
+        .ir-learn.learning { background: #f59e0b; animation: pulse 1s infinite; }
+        .locked-msg {
+            background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.3);
+            border-radius: 12px; padding: 12px; font-size: 0.75rem;
+            color: #fbbf24; text-align: center; line-height: 1.4;
+        }
+        .remote-status-card {
+            background: rgba(56,189,248,0.08); border: 1.5px solid rgba(56,189,248,0.25);
+            border-radius: 16px; padding: 14px; margin-bottom: 12px;
+            display: flex; align-items: center; gap: 12px;
+        }
+        .remote-status-card.configured {
+            background: rgba(34,197,94,0.08); border-color: rgba(34,197,94,0.35);
+        }
+        .remote-status-icon { font-size: 24px; }
+        .remote-status-text { font-size: 0.8rem; color: #cbd5e1; line-height: 1.45; flex: 1; }
+        .remote-status-text strong { color: #fff; }
+        .remote-status-card.configured .remote-status-text strong { color: #4ade80; }
+
+        .wifi-status {
+            display: none; margin-top: 10px; padding: 12px;
+            border-radius: 12px; background: rgba(56,189,248,0.1);
+            border: 1px solid rgba(56,189,248,0.3);
+            font-size: 0.78rem; color: #7dd3fc;
+            text-align: center; line-height: 1.4;
+        }
+
+        .voice-indicator {
+            position: fixed; bottom: 90px; left: 50%; transform: translateX(-50%);
+            background: linear-gradient(135deg, #8b5cf6, #7c3aed);
+            padding: 12px 24px; border-radius: 30px;
+            display: none; align-items: center; gap: 12px;
+            box-shadow: 0 12px 40px rgba(139,92,246,0.5);
+            z-index: 1050; font-size: 0.82rem; font-weight: 600;
+            color: #fff;
+            animation: modalPop 0.3s ease;
+            border: 1.5px solid rgba(255,255,255,0.2);
+            max-width: 90vw;
+        }
+        .voice-indicator.active { display: flex; }
+        .voice-dots { display: flex; gap: 4px; flex-shrink: 0; }
+        .voice-dots span {
+            width: 6px; height: 6px; border-radius: 50%;
+            background: #fff; animation: voiceDot 1.2s ease-in-out infinite;
+        }
+        .voice-dots span:nth-child(2) { animation-delay: 0.2s; }
+        .voice-dots span:nth-child(3) { animation-delay: 0.4s; }
+        @keyframes voiceDot {
+            0%, 100% { opacity: 0.4; transform: scale(0.8); }
+            50% { opacity: 1; transform: scale(1.3); }
+        }
+
+        .always-listening-badge {
+            position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+            background: linear-gradient(135deg, #22c55e, #16a34a);
+            color: white; padding: 6px 14px; border-radius: 20px;
+            font-size: 0.68rem; font-weight: 700; z-index: 1051;
+            display: none; align-items: center; gap: 6px;
+            box-shadow: 0 8px 24px rgba(34,197,94,0.5);
+            letter-spacing: 0.5px;
+        }
+        .always-listening-badge.active { display: flex; }
+        .always-listening-badge .pulse-dot {
+            width: 7px; height: 7px; border-radius: 50%;
+            background: white; animation: pulse 1s infinite;
+        }
+        .always-listening-badge.paused {
+            background: linear-gradient(135deg, #64748b, #475569);
+            box-shadow: 0 8px 24px rgba(100,116,139,0.4);
+        }
+
+        .wake-indicator {
+            position: fixed; bottom: 150px; left: 50%; transform: translateX(-50%);
+            background: linear-gradient(135deg, #f59e0b, #d97706);
+            color: white; padding: 10px 20px; border-radius: 24px;
+            font-size: 0.8rem; font-weight: 700; z-index: 1052;
+            display: none; align-items: center; gap: 8px;
+            box-shadow: 0 8px 24px rgba(245,158,11,0.6);
+            animation: modalPop 0.3s ease;
+        }
+        .wake-indicator.active { display: flex; }
+
+        .voice-commands-help {
+            background: rgba(139,92,246,0.08);
+            border: 1px solid rgba(139,92,246,0.25);
+            border-radius: 14px; padding: 12px; margin-top: 10px;
+            font-size: 0.72rem; color: #c4b5fd; line-height: 1.6;
+        }
+        .voice-commands-help strong { color: #a78bfa; }
+
+        .modal-overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.88); backdrop-filter: blur(16px);
+            display: flex; align-items: center; justify-content: center; z-index: 1000;
+            visibility: hidden; opacity: 0; transition: visibility 0.2s, opacity 0.2s; padding: 20px;
+        }
+        .modal-overlay.active { visibility: visible; opacity: 1; }
+        .success-modal {
+            background: linear-gradient(135deg, rgba(18,25,45,0.98), rgba(30,41,59,0.98));
+            border-radius: 24px; padding: 28px 24px;
+            width: 100%; max-width: 400px;
+            border: 1.5px solid rgba(34,197,94,0.4);
+            box-shadow: 0 30px 60px rgba(0,0,0,0.6), 0 0 60px rgba(34,197,94,0.15);
+            animation: modalPop 0.35s ease; text-align: center;
+        }
+        @keyframes modalPop { from { transform: scale(0.9); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+        .success-icon { font-size: 3.2rem; margin-bottom: 10px; animation: bounce 1s ease; }
+        @keyframes bounce { 0%,100%{transform:scale(1);} 40%{transform:scale(1.2);} 70%{transform:scale(0.95);} }
+        .success-modal h2 {
+            font-size: 1.5rem; font-weight: 800; margin-bottom: 10px;
+            background: linear-gradient(135deg, #4ade80, #22c55e);
+            -webkit-background-clip: text; background-clip: text; color: transparent;
+        }
+        .success-modal p { font-size: 0.85rem; color: #cbd5e1; line-height: 1.55; margin-bottom: 14px; }
+        .success-highlight {
+            background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.3);
+            border-radius: 16px; padding: 14px; margin: 14px 0;
+            font-size: 0.88rem; font-weight: 700; color: #86efac; line-height: 1.5;
+        }
+        .success-sub { font-size: 0.76rem !important; color: #94a3b8 !important; }
+        .success-modal .btn-continue { margin-top: 8px; }
+
+        .voice-help-modal {
+            background: linear-gradient(135deg, rgba(18,25,45,0.98), rgba(30,41,59,0.98));
+            border-radius: 24px; padding: 24px;
+            width: 100%; max-width: 400px; max-height: 80vh; overflow-y: auto;
+            border: 1.5px solid rgba(139,92,246,0.4);
+            box-shadow: 0 30px 60px rgba(0,0,0,0.6);
+            animation: modalPop 0.3s ease;
+        }
+        .voice-help-modal h2 {
+            font-size: 1.3rem; font-weight: 800; margin-bottom: 16px; text-align: center;
+            background: linear-gradient(135deg, #a78bfa, #8b5cf6);
+            -webkit-background-clip: text; background-clip: text; color: transparent;
+        }
+        .voice-help-modal .cmd-group { margin-bottom: 14px; }
+        .voice-help-modal .cmd-group-title {
+            font-size: 0.72rem; font-weight: 800; text-transform: uppercase;
+            color: #a78bfa; margin-bottom: 6px; letter-spacing: 0.5px;
+        }
+        .voice-help-modal .cmd-item {
+            font-size: 0.78rem; color: #cbd5e1; padding: 6px 10px;
+            background: rgba(139,92,246,0.08); border-radius: 8px;
+            margin-bottom: 4px; line-height: 1.5;
+        }
+        .voice-help-modal .cmd-item .en { color: #a78bfa; font-weight: 600; }
+        .voice-help-modal .cmd-item .bn { color: #94a3b8; font-size: 0.72rem; }
+        .voice-help-modal .close-btn {
+            width: 100%; padding: 12px; border-radius: 12px;
+            background: #334155; color: #fff; border: none;
+            font-weight: 700; cursor: pointer; margin-top: 10px; font-family: inherit;
+        }
+
+        .toast-message {
+            position: fixed; bottom: 30px; left: 50%; transform: translateX(-50%);
+            background: #1e293b; color: #facc15; padding: 10px 22px; border-radius: 30px;
+            font-size: 0.78rem; font-weight: 600; z-index: 1100; backdrop-filter: blur(12px);
+            border-left: 3px solid #facc15; pointer-events: none;
+            animation: toastFade 2.4s ease forwards; max-width: 88vw; text-align: center;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+        }
+        @keyframes toastFade {
+            0% { opacity: 0; transform: translateX(-50%) translateY(20px); }
+            15% { opacity: 1; transform: translateX(-50%) translateY(0); }
+            85% { opacity: 1; transform: translateX(-50%) translateY(0); }
+            100% { opacity: 0; transform: translateX(-50%) translateY(20px); }
+        }
+
+        @media (max-width: 420px) {
+            .setup-title { font-size: 1.75rem; }
+            .logo-ring { width: 78px; height: 78px; font-size: 38px; }
+            .card { padding: 16px; }
+            .voice-indicator { bottom: 80px; padding: 10px 20px; font-size: 0.75rem; }
+            .always-listening-badge { font-size: 0.62rem; padding: 5px 12px; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- ALWAYS LISTENING BADGE -->
+<div id="alwaysListeningBadge" class="always-listening-badge">
+    <span class="pulse-dot"></span>
+    <span id="alwaysListeningText">Always Listening</span>
+</div>
+
+<!-- WAKE INDICATOR -->
+<div id="wakeIndicator" class="wake-indicator">
+    <span>👋 Say your command</span>
+</div>
+
+<!-- LOADING -->
+<div id="loadingScreen" class="loading-wrap">
+    <div class="loading-logo">🏠</div>
+    <div class="loading-spinner"></div>
+    <div class="loading-text" id="loadingText">Connecting to your Smart Home...</div>
+</div>
+
+<!-- SETUP -->
+<div id="setupScreen" class="screen" style="display:none;">
+    <div class="setup-wrapper">
+        <div class="logo-ring">🏠</div>
+        <h1 class="setup-title">Smart Home</h1>
+        <div class="setup-badge">PRO CONTROL</div>
+
+        <div class="step-card" id="stepName">
+            <div class="step-label">
+                <span class="step-number">1</span>
+                <span>Your Name (Required)</span>
+            </div>
+            <div class="name-input-wrap">
+                <input type="text" id="nameInput" placeholder="Enter your name" autocomplete="off" maxlength="24">
+                <button id="saveNameBtn">Save</button>
+            </div>
+            <div id="greeting" class="greeting"></div>
+        </div>
+
+        <div class="step-card" id="stepWifi">
+            <div class="step-label">
+                <span class="step-number">2</span>
+                <span>Connect Phone to Device WiFi</span>
+            </div>
+            <div class="wifi-hint-card">
+                <div class="wifi-hint-icon">📶</div>
+                <div class="wifi-hint-text">
+                    Open phone <strong>WiFi Settings</strong> and connect to:<br>
+                    <strong>Network:</strong> Smart Home<br>
+                    <strong>Password:</strong> 12345678
+                </div>
+            </div>
+            <div id="hotspotCard" class="hotspot-status scanning">
+                <div class="hs-icon"><div class="spinner"></div></div>
+                <div style="flex:1;">
+                    <div class="hs-title" id="hsTitle">Searching for device...</div>
+                    <div class="hs-sub" id="hsSub">Scanning Smart Home network</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="button-stack">
+            <button id="scanBtn" class="btn-scan">🔄 Scan for Smart Home</button>
+            <button id="continueBtn" class="btn-continue" style="display:none;">→ Continue to Control</button>
+            <button id="skipRemoteBtn" class="btn-skip" style="display:none;">Skip → Use Cloud Only</button>
+        </div>
+    </div>
+</div>
+
+<!-- DASHBOARD -->
+<div id="dashboardScreen" class="screen top" style="display:none;">
+    <div class="container">
+        <div class="dash-header">
+            <div class="dash-brand">
+                <h1>🏠 Smart Home</h1>
+                <div class="mode-badge" id="modeBadge">—</div>
+            </div>
+            <div class="header-actions">
+                <button class="icon-btn voice-btn" id="voiceBtn" title="Voice Control">🎤</button>
+                <button class="icon-btn" id="settingsBtn">⚙️</button>
+            </div>
+        </div>
+
+        <div class="mode-status">
+            <span class="status-dot dot-offline" id="modeDot"></span>
+            <span id="modeStatusText">Connecting...</span>
+        </div>
+
+        <div class="card">
+            <div class="card-title">🌀 Fan Commander</div>
+            <div class="fan-container">
+                <svg id="fanIcon" class="fan-icon" viewBox="0 0 100 100">
+                    <circle cx="50" cy="50" r="7" fill="white"/>
+                    <path d="M50 10 Q70 30 50 50 Q30 30 50 10"/>
+                    <path d="M90 50 Q70 70 50 50 Q70 30 90 50"/>
+                    <path d="M50 90 Q30 70 50 50 Q70 70 50 90"/>
+                    <path d="M10 50 Q30 30 50 50 Q30 70 10 50"/>
+                </svg>
+            </div>
+            <div class="status-text" id="fanStatusText">⏹️ Fan is OFF</div>
+            <div class="button-group">
+                <button class="ctrl-btn" id="fanOnBtn">TURN ON</button>
+                <button class="ctrl-btn active-off" id="fanOffBtn">TURN OFF</button>
+            </div>
+            <div class="slider-container">
+                <div class="slider-label"><span>🌀 Rotation Speed</span><span id="speedPercent">50%</span></div>
+                <input type="range" id="fanSpeedSlider" min="0" max="100" value="50">
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-title">💡 Illumination Hub</div>
+            <div class="light-item">
+                <div class="light-label" id="light1Label">💡 Light 1 : OFF</div>
+                <div class="button-group">
+                    <button class="ctrl-btn" id="light1OnBtn">ON</button>
+                    <button class="ctrl-btn active-off" id="light1OffBtn">OFF</button>
+                </div>
+            </div>
+            <div class="light-item">
+                <div class="light-label" id="light2Label">💡 Light 2 : OFF</div>
+                <div class="button-group">
+                    <button class="ctrl-btn" id="light2OnBtn">ON</button>
+                    <button class="ctrl-btn active-off" id="light2OffBtn">OFF</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- SETTINGS -->
+<div id="settingsScreen" class="screen top" style="display:none;">
+    <div class="container">
+        <div class="dash-header">
+            <div class="dash-brand"><h1>⚙️ Settings</h1></div>
+            <div class="header-actions">
+                <button class="icon-btn" id="backToDashBtn">← Back</button>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-title">📡 Connection</div>
+            <div style="font-size: 0.8rem; color: #cbd5e1; line-height: 1.7;">
+                <div>Mode: <strong id="infoMode">—</strong></div>
+                <div>WiFi: <strong id="infoWifi">—</strong></div>
+                <div>IP: <strong id="infoIp">—</strong></div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-title">🌐 Remote Access</div>
+            <div id="remoteStatusCard" class="remote-status-card">
+                <div class="remote-status-icon">🌍</div>
+                <div class="remote-status-text" id="remoteStatusText">
+                    <strong>Not configured.</strong><br>
+                    Connect home WiFi to control from anywhere in the world.
+                </div>
+            </div>
+            <button class="btn-primary" id="connectHomeWifiBtn" style="margin-bottom: 10px;">
+                🔗 Connect with Home WiFi
+            </button>
+            <div id="homeWifiFormContainer" style="display:none;">
+                <div class="form-group">
+                    <label>📶 Home WiFi Name (SSID)</label>
+                    <input type="text" id="homeWifiSsid" placeholder="Your home WiFi name" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label>🔒 WiFi Password</label>
+                    <input type="password" id="homeWifiPass" placeholder="Min 8 characters" autocomplete="off">
+                </div>
+                <button class="btn-primary" id="saveHomeWifiBtn">💾 Save & Connect</button>
+                <button class="btn-skip" id="cancelHomeWifiBtn" style="margin-top:8px;">Cancel</button>
+                <div id="homeWifiStatus" class="wifi-status"></div>
+            </div>
+            <div id="remoteWifiLockedMsg" class="locked-msg" style="display:none; margin-top:10px;">
+                ⚠️ Local ESP connection required.<br>
+                Connect phone to "Smart Home" WiFi first.
+            </div>
+        </div>
+
+        <!-- Voice Control Settings -->
+        <div class="card">
+            <div class="card-title">🎤 Voice Control</div>
+
+            <button class="ctrl-btn" id="alwaysListenBtn" style="width:100%; margin-bottom: 8px;">
+                Always Listening: OFF
+            </button>
+            <button class="ctrl-btn" id="wakeWordBtn" style="width:100%; margin-bottom: 10px;">
+                Require "Hey Smart": OFF
+            </button>
+
+            <button class="ctrl-btn active-on" id="voiceLangBtn" style="width:100%; margin-bottom: 10px;">
+                Language: English
+            </button>
+            <button class="ctrl-btn" id="voiceHelpBtn" style="width:100%; margin-bottom: 10px;">
+                📖 View Voice Commands
+            </button>
+            <button class="ctrl-btn" id="voiceTestBtn" style="width:100%;">
+                🎤 Test Voice Input
+            </button>
+
+            <div class="voice-commands-help">
+                <div class="cmd-item"><span class="en">"Fan on"</span> / <span class="bn">"ফ্যান অন" / "ফ্যান চালু"</span></div>
+                <div class="cmd-item"><span class="en">"Fan off"</span> / <span class="bn">"ফ্যান বন্ধ" / "ফ্যান অফ"</span></div>
+                <div class="cmd-item"><span class="en">"Light 1 on"</span> / <span class="bn">"লাইট ১ অন" / "লাইট চালু"</span></div>
+                <div class="cmd-item"><span class="en">"Speed 50"</span> / <span class="bn">"স্পিড ৫০" / "গতি ৫০"</span></div>
+                <div class="cmd-item"><span class="en">"Speed up"</span> / <span class="bn">"স্পিড বাড়াও" / "গতি বাড়াও"</span></div>
+            </div>
+
+            <div style="font-size:0.68rem; color:#94a3b8; margin-top:10px; line-height:1.5; text-align:center;">
+                💡 <strong>Always Listening</strong> চালু থাকলে tab খোলা রাখতে হবে।<br>
+                Battery drain হবে। Privacy-এর জন্য <strong>"Hey Smart"</strong> wake word চালু করুন।
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-title">🎛️ IR Remote Codes</div>
+            <div id="irLockedMsg" class="locked-msg" style="display:none;">
+                ⚠️ Local ESP connection required for IR learning.
+            </div>
+            <div id="irListContainer"></div>
+            <button class="ctrl-btn active-on" id="saveIrBtn" style="width:100%; margin-top: 10px;">💾 Save All Codes</button>
+            <div class="hint-text" style="font-size:0.7rem; color:#94a3b8; margin-top:8px; text-align:center;">
+                Tap "Learn" → press remote button → code captured
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="card-title">⚙️ System</div>
+            <div id="sysLockedMsg" class="locked-msg" style="display:none;">
+                ⚠️ Local ESP connection required.
+            </div>
+            <button class="ctrl-btn" id="memToggleBtn" style="width:100%; margin-bottom: 8px;">Memory Save: OFF</button>
+            <button class="ctrl-btn" id="wifiSafeToggleBtn" style="width:100%; margin-bottom: 8px;">WiFi Auto: OFF</button>
+            <button class="ctrl-btn active-off" id="masterResetBtn" style="width:100%;">⚠️ Master Reset</button>
+        </div>
+    </div>
+</div>
+
+<!-- SUCCESS MODAL -->
+<div id="successModal" class="modal-overlay">
+    <div class="success-modal">
+        <div class="success-icon">🎉</div>
+        <h2>Home WiFi Connected!</h2>
+        <p>Your Smart Home is now connected to <strong id="successSsid">your home WiFi</strong>.</p>
+        <div class="success-highlight">
+            🌍 You can now control your home appliances<br>
+            from anywhere in the world!
+        </div>
+        <p class="success-sub">
+            📱 Switch your phone to home WiFi and reopen this app<br>
+            to use Remote Mode from any network.
+        </p>
+        <button id="successContinueBtn" class="btn-continue">Got it! →</button>
+    </div>
+</div>
+
+<!-- VOICE HELP MODAL -->
+<div id="voiceHelpModal" class="modal-overlay">
+    <div class="voice-help-modal">
+        <h2>🎤 Voice Commands</h2>
+
+        <div class="cmd-group">
+            <div class="cmd-group-title">🌀 Fan</div>
+            <div class="cmd-item"><span class="en">"Fan on"</span> / <span class="bn">"ফ্যান অন" / "ফ্যান চালু" / "পাখা চালু"</span></div>
+            <div class="cmd-item"><span class="en">"Fan off"</span> / <span class="bn">"ফ্যান বন্ধ" / "ফ্যান অফ" / "পাখা বন্ধ"</span></div>
+            <div class="cmd-item"><span class="en">"Speed up"</span> / <span class="bn">"স্পিড বাড়াও" / "গতি বাড়াও" / "জোরে কর"</span></div>
+            <div class="cmd-item"><span class="en">"Speed down"</span> / <span class="bn">"স্পিড কমাও" / "গতি কমাও" / "ধীরে কর"</span></div>
+            <div class="cmd-item"><span class="en">"Speed 50"</span> / <span class="bn">"স্পিড ৫০" / "গতি ৫০" / "স্পিড 50"</span></div>
+            <div class="cmd-item"><span class="en">"Set speed to 70"</span> / <span class="bn">"স্পিড ৭০ সেট করো"</span></div>
+        </div>
+
+        <div class="cmd-group">
+            <div class="cmd-group-title">💡 Light 1</div>
+            <div class="cmd-item"><span class="en">"Light 1 on"</span> / <span class="bn">"লাইট ১ অন" / "লাইট এক চালু"</span></div>
+            <div class="cmd-item"><span class="en">"Light 1 off"</span> / <span class="bn">"লাইট ১ বন্ধ" / "লাইট এক অফ"</span></div>
+        </div>
+
+        <div class="cmd-group">
+            <div class="cmd-group-title">💡 Light 2</div>
+            <div class="cmd-item"><span class="en">"Light 2 on"</span> / <span class="bn">"লাইট ২ অন" / "লাইট দুই চালু"</span></div>
+            <div class="cmd-item"><span class="en">"Light 2 off"</span> / <span class="bn">"লাইট ২ বন্ধ" / "লাইট দুই অফ"</span></div>
+        </div>
+
+        <div class="cmd-group">
+            <div class="cmd-group-title">🔧 Multiple</div>
+            <div class="cmd-item"><span class="en">"All lights on"</span> / <span class="bn">"সব লাইট অন" / "সব বাতি চালু"</span></div>
+            <div class="cmd-item"><span class="en">"All lights off"</span> / <span class="bn">"সব লাইট বন্ধ" / "সব বাতি বন্ধ"</span></div>
+            <div class="cmd-item"><span class="en">"All off" / "Everything off"</span> / <span class="bn">"সব বন্ধ করো" / "সবকিছু বন্ধ"</span></div>
+        </div>
+
+        <div class="cmd-group">
+            <div class="cmd-group-title">🌙 Wake Word (if enabled)</div>
+            <div class="cmd-item"><span class="en">"Hey Smart"</span> / <span class="bn">"হেই স্মার্ট"</span></div>
+            <div class="cmd-item"><span class="en">"Smart Home"</span> / <span class="bn">"স্মার্ট হোম"</span></div>
+        </div>
+
+        <div class="voice-commands-help" style="margin-top: 16px;">
+            💡 <strong>Tip:</strong> Always Listening চালু থাকলে সরাসরি command বলুন। Wake Word চালু থাকলে আগে "Hey Smart" বলে তারপর command বলুন।
+        </div>
+
+        <button class="close-btn" id="voiceHelpCloseBtn">Close</button>
+    </div>
+</div>
+
+<!-- VOICE INDICATOR -->
+<div id="voiceIndicator" class="voice-indicator">
+    <div class="voice-dots">
+        <span></span><span></span><span></span>
+    </div>
+    <span id="voiceIndicatorText">Listening...</span>
+</div>
+
+<script>
+/* ============================================================
+   CONFIG
+   ============================================================ */
+const ESP_AP_URL   = "http://192.168.4.1";
+const ESP_MDNS_URL = "http://smarthome.local";
+
+const MQTT_CONFIG = {
+    host: "mqtt.flespi.io",
+    port: 443,
+    user: "hH6WB1C9Doci4VHJuXa1372gdPhpDbkerM4ZEwQiadM8ghAWnWyEBdmMXTUTXKZp",
+    pass: "",
+    statusTopic:  "devices/device-01/status",
+    controlTopic: "devices/device-01/control"
+};
+
+const POLL_INTERVAL_MS    = 1500;
+const POLL_FAILURE_LIMIT  = 3;
+const LOCAL_PROBE_TIMEOUT = 2200;
+const WIFI_WAIT_TIMEOUT   = 60000;
+
+/* ============================================================
+   STATE
+   ============================================================ */
+let currentMode = null;
+let localBase = null;
+let localPollTimer = null;
+let localPollFailures = 0;
+let localProbeInFlight = false;
+
+let setupESPBase = null;
+let setupESPData = null;
+let setupESPFound = false;
+
+let mqttClient = null;
+let mqttConnected = false;
+let mqttConnecting = false;
+let mqttReconnectTimer = null;
+let mqttReconnectAttempts = 0;
+
+let currentState = { fanEnabled: false, fanSpeed: 50, light1State: false, light2State: false };
+let memEnabled = false;
+let wifiSafeEnabled = false;
+let irCodes = { ft: '0x00000000', su: '0x00000000', sd: '0x00000000', l1: '0x00000000', l2: '0x00000000' };
+
+/* Voice */
+let voiceRecognition = null;
+let isVoiceListening = false;
+let voiceLang = localStorage.getItem('voiceLang') || (() => {
+    const bl = (navigator.language || 'en-US').toLowerCase();
+    if (bl.startsWith('bn')) return 'bn-BD';
+    if (bl.startsWith('hi')) return 'hi-IN';
+    return 'en-US';
+})();
+let voiceSupported = false;
+
+let alwaysListening = localStorage.getItem('alwaysListening') === 'true';
+let requireWakeWord = localStorage.getItem('requireWakeWord') === 'true';
+let manualStop = false;
+let restartTimer = null;
+let isAwake = false;
+let wakeTimeout = null;
+let lastWakeHintTime = 0;
+
+/* ============================================================
+   DOM
+   ============================================================ */
+const $ = id => document.getElementById(id);
+
+const loadingScreen   = $('loadingScreen');
+const loadingText     = $('loadingText');
+const setupScreen     = $('setupScreen');
+const dashboardScreen = $('dashboardScreen');
+const settingsScreen  = $('settingsScreen');
+
+const nameInput = $('nameInput'), saveNameBtn = $('saveNameBtn'), greeting = $('greeting');
+const stepName = $('stepName'), stepWifi = $('stepWifi');
+const hotspotCard = $('hotspotCard'), hsTitle = $('hsTitle'), hsSub = $('hsSub');
+const scanBtn = $('scanBtn'), continueBtn = $('continueBtn'), skipRemoteBtn = $('skipRemoteBtn');
+
+const modeBadge = $('modeBadge'), modeDot = $('modeDot'), modeStatusText = $('modeStatusText');
+const settingsBtn = $('settingsBtn'), backToDashBtn = $('backToDashBtn');
+const voiceBtn = $('voiceBtn');
+const voiceIndicator = $('voiceIndicator');
+const voiceIndicatorText = $('voiceIndicatorText');
+const alwaysListeningBadge = $('alwaysListeningBadge');
+const alwaysListeningText = $('alwaysListeningText');
+const wakeIndicator = $('wakeIndicator');
+
+const fanIcon = $('fanIcon'), fanStatusText = $('fanStatusText');
+const fanOnBtn = $('fanOnBtn'), fanOffBtn = $('fanOffBtn');
+const fanSlider = $('fanSpeedSlider'), speedPercent = $('speedPercent');
+const light1Label = $('light1Label'), light2Label = $('light2Label');
+const light1OnBtn = $('light1OnBtn'), light1OffBtn = $('light1OffBtn');
+const light2OnBtn = $('light2OnBtn'), light2OffBtn = $('light2OffBtn');
+
+const infoMode = $('infoMode'), infoWifi = $('infoWifi'), infoIp = $('infoIp');
+const remoteStatusCard = $('remoteStatusCard'), remoteStatusText = $('remoteStatusText');
+const connectHomeWifiBtn = $('connectHomeWifiBtn');
+const homeWifiFormContainer = $('homeWifiFormContainer');
+const homeWifiSsid = $('homeWifiSsid'), homeWifiPass = $('homeWifiPass');
+const saveHomeWifiBtn = $('saveHomeWifiBtn'), cancelHomeWifiBtn = $('cancelHomeWifiBtn');
+const remoteWifiLockedMsg = $('remoteWifiLockedMsg');
+const homeWifiStatus = $('homeWifiStatus');
+
+const alwaysListenBtn = $('alwaysListenBtn');
+const wakeWordBtn = $('wakeWordBtn');
+const voiceLangBtn = $('voiceLangBtn');
+const voiceHelpBtn = $('voiceHelpBtn');
+const voiceTestBtn = $('voiceTestBtn');
+const voiceHelpModal = $('voiceHelpModal');
+const voiceHelpCloseBtn = $('voiceHelpCloseBtn');
+
+const irLockedMsg = $('irLockedMsg'), irListContainer = $('irListContainer');
+const sysLockedMsg = $('sysLockedMsg');
+const saveIrBtn = $('saveIrBtn');
+const memToggleBtn = $('memToggleBtn'), wifiSafeToggleBtn = $('wifiSafeToggleBtn');
+const masterResetBtn = $('masterResetBtn');
+
+const successModal = $('successModal'), successContinueBtn = $('successContinueBtn');
+const successSsid = $('successSsid');
+
+/* ============================================================
+   UTILS
+   ============================================================ */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+function showMessage(text, isError = false, duration = 2500) {
+    const t = document.createElement('div');
+    t.className = 'toast-message';
+    t.textContent = text;
+    t.style.borderLeftColor = isError ? '#ef4444' : '#22c55e';
+    t.style.color = isError ? '#fecaca' : '#bef264';
+    document.body.appendChild(t);
+    setTimeout(() => t.remove(), duration);
+}
+
+function showWifiStatus(text, type) {
+    if (!homeWifiStatus) return;
+    homeWifiStatus.style.display = 'block';
+    homeWifiStatus.textContent = text;
+    homeWifiStatus.style.background = type === 'error' ? 'rgba(239,68,68,0.1)' :
+                                      type === 'success' ? 'rgba(34,197,94,0.1)' :
+                                      'rgba(56,189,248,0.1)';
+    homeWifiStatus.style.borderColor = type === 'error' ? 'rgba(239,68,68,0.3)' :
+                                        type === 'success' ? 'rgba(34,197,94,0.3)' :
+                                        'rgba(56,189,248,0.3)';
+    homeWifiStatus.style.color = type === 'error' ? '#fca5a5' :
+                                  type === 'success' ? '#86efac' :
+                                  '#7dd3fc';
+}
+
+async function fetchWithTimeout(url, opts = {}, timeoutMs = 2500) {
+    const ctrl = new AbortController();
+    const t = setTimeout(() => ctrl.abort(), timeoutMs);
+    try {
+        const res = await fetch(url, { ...opts, signal: ctrl.signal, cache: 'no-store' });
+        clearTimeout(t);
+        return res;
+    } catch (e) {
+        clearTimeout(t);
+        throw e;
+    }
+}
+
+/* ============================================================
+   STATE / UI
+   ============================================================ */
+function loadSavedState() {
+    try {
+        const saved = localStorage.getItem('deviceState');
+        if (saved) currentState = { ...currentState, ...JSON.parse(saved) };
+    } catch (e) {}
+    updateUI();
+}
+
+function applyState(data) {
+    let changed = false;
+    ['fanEnabled', 'fanSpeed', 'light1State', 'light2State'].forEach(k => {
+        if (typeof data[k] !== 'undefined' && data[k] !== currentState[k]) {
+            currentState[k] = data[k];
+            changed = true;
+        }
+    });
+    if (changed) {
+        updateUI();
+        localStorage.setItem('deviceState', JSON.stringify(currentState));
+    }
+}
+
+function updateUI() {
+    if (currentState.fanEnabled) {
+        fanIcon.classList.add('spinning');
+        fanStatusText.innerHTML = '🌀 Fan is RUNNING';
+        fanOnBtn.classList.add('active-on');
+        fanOffBtn.classList.remove('active-off');
+        fanSlider.disabled = false;
+    } else {
+        fanIcon.classList.remove('spinning');
+        fanStatusText.innerHTML = '⏹️ Fan is OFF';
+        fanOnBtn.classList.remove('active-on');
+        fanOffBtn.classList.add('active-off');
+        fanSlider.disabled = true;
+    }
+    fanSlider.value = currentState.fanSpeed;
+    speedPercent.textContent = currentState.fanSpeed + '%';
+
+    if (currentState.light1State) {
+        light1Label.innerHTML = '💡 Light 1 : ON ✨';
+        light1Label.classList.add('light-glow');
+        light1OnBtn.classList.add('active-on');
+        light1OffBtn.classList.remove('active-off');
+    } else {
+        light1Label.innerHTML = '💡 Light 1 : OFF';
+        light1Label.classList.remove('light-glow');
+        light1OnBtn.classList.remove('active-on');
+        light1OffBtn.classList.add('active-off');
+    }
+
+    if (currentState.light2State) {
+        light2Label.innerHTML = '💡 Light 2 : ON ✨';
+        light2Label.classList.add('light-glow');
+        light2OnBtn.classList.add('active-on');
+        light2OffBtn.classList.remove('active-off');
+    } else {
+        light2Label.innerHTML = '💡 Light 2 : OFF';
+        light2Label.classList.remove('light-glow');
+        light2OnBtn.classList.remove('active-on');
+        light2OffBtn.classList.add('active-off');
+    }
+}
+
+function updateModeBadge() {
+    if (currentMode === 'local') {
+        modeBadge.textContent = 'LOCAL';
+        modeBadge.className = 'mode-badge local';
+        modeDot.className = 'status-dot dot-online';
+        modeStatusText.textContent = 'Local Mode — Direct to Device';
+    } else if (currentMode === 'remote' && mqttConnected) {
+        modeBadge.textContent = 'REMOTE';
+        modeBadge.className = 'mode-badge remote';
+        modeDot.className = 'status-dot dot-online';
+        modeStatusText.textContent = 'Remote Mode — Connected via Cloud';
+    } else if (currentMode === 'remote') {
+        modeBadge.textContent = 'REMOTE';
+        modeBadge.className = 'mode-badge remote';
+        modeDot.className = 'status-dot dot-warn';
+        modeStatusText.textContent = 'Remote Mode — Connecting...';
+    } else {
+        modeBadge.textContent = '—';
+        modeBadge.className = 'mode-badge offline';
+        modeDot.className = 'status-dot dot-offline';
+        modeStatusText.textContent = 'Not connected';
+    }
+}
+
+/* ============================================================
+   SCREEN NAV
+   ============================================================ */
+function showScreen(name) {
+    setupScreen.style.display = name === 'setup' ? 'flex' : 'none';
+    dashboardScreen.style.display = name === 'dashboard' ? 'flex' : 'none';
+    settingsScreen.style.display = name === 'settings' ? 'flex' : 'none';
+}
+function hideLoading() { loadingScreen.classList.add('hidden'); }
+
+/* ============================================================
+   LOCAL PROBE
+   ============================================================ */
+async function probeLocal() {
+    if (localProbeInFlight) return null;
+    localProbeInFlight = true;
+    try {
+        const urls = [ESP_AP_URL, ESP_MDNS_URL];
+        for (const base of urls) {
+            try {
+                const res = await fetchWithTimeout(base + '/api/status', {}, LOCAL_PROBE_TIMEOUT);
+                if (res.ok) {
+                    const data = await res.json();
+                    if (typeof data.fanEnabled !== 'undefined') return { base, data };
+                }
+            } catch (e) {}
+        }
+    } finally { localProbeInFlight = false; }
+    return null;
+}
+
+function enterLocalMode({ base, data }) {
+    currentMode = 'local';
+    localBase = base;
+    applyState(data);
+    updateModeBadge();
+    startLocalPolling();
+    stopMqtt();
+    showScreen('dashboard');
+    refreshSettingsFromESP();
+    updateVoiceUI();
+    if (alwaysListening && !manualStop) {
+        setTimeout(() => startRecognition(), 400);
+    }
+}
+
+function startLocalPolling() {
+    stopLocalPolling();
+    localPollFailures = 0;
+    localPollTimer = setInterval(async () => {
+        if (!localBase) return;
+        try {
+            const res = await fetchWithTimeout(localBase + '/api/status', {}, 2500);
+            if (res.ok) {
+                applyState(await res.json());
+                localPollFailures = 0;
+                if (modeDot.classList.contains('dot-warn')) updateModeBadge();
+            } else { bumpPollFailure(); }
+        } catch (e) { bumpPollFailure(); }
+    }, POLL_INTERVAL_MS);
+}
+
+function bumpPollFailure() {
+    localPollFailures++;
+    if (localPollFailures >= POLL_FAILURE_LIMIT && currentMode === 'local') {
+        modeDot.className = 'status-dot dot-warn';
+        modeStatusText.textContent = '⚠️ Local lost — trying cloud...';
+        switchToRemote();
+    }
+}
+function stopLocalPolling() { if (localPollTimer) { clearInterval(localPollTimer); localPollTimer = null; } }
+
+/* ============================================================
+   MQTT
+   ============================================================ */
+function connectMqtt() {
+    if (mqttConnected || mqttConnecting) return;
+    if (typeof Paho === 'undefined') { showMessage('MQTT library not loaded', true); return; }
+    mqttConnecting = true;
+    updateModeBadge();
+
+    const clientId = 'web_' + Math.random().toString(36).substring(2, 10);
+    mqttClient = new Paho.MQTT.Client(MQTT_CONFIG.host, MQTT_CONFIG.port, clientId);
+    mqttClient.onMessageArrived = msg => {
+        try { if (msg.payloadString.startsWith('{')) applyState(JSON.parse(msg.payloadString)); } catch (e) {}
+    };
+    mqttClient.onConnectionLost = () => {
+        mqttConnected = false;
+        updateModeBadge();
+        scheduleMqttReconnect();
+    };
+
+    try {
+        mqttClient.connect({
+            userName: MQTT_CONFIG.user, password: MQTT_CONFIG.pass,
+            useSSL: true, timeout: 10, keepAliveInterval: 30, cleanSession: true,
+            onSuccess: () => {
+                mqttConnected = true; mqttConnecting = false; mqttReconnectAttempts = 0;
+                updateModeBadge();
+                mqttClient.subscribe(MQTT_CONFIG.statusTopic, { qos: 0 });
+                publishCommand('REFRESH_STATE');
+                updateVoiceUI();
+                if (alwaysListening && !manualStop) {
+                    setTimeout(() => startRecognition(), 400);
+                }
+            },
+            onFailure: () => {
+                mqttConnected = false; mqttConnecting = false;
+                updateModeBadge();
+                scheduleMqttReconnect();
+            }
+        });
+    } catch (e) { mqttConnecting = false; scheduleMqttReconnect(); }
+}
+
+function scheduleMqttReconnect() {
+    if (mqttReconnectTimer) return;
+    mqttReconnectAttempts++;
+    const delay = mqttReconnectAttempts <= 3 ? 3000 : (mqttReconnectAttempts <= 6 ? 6000 : 12000);
+    mqttReconnectTimer = setTimeout(() => {
+        mqttReconnectTimer = null;
+        if (currentMode === 'remote') connectMqtt();
+    }, delay);
+}
+
+function stopMqtt() {
+    if (mqttClient) {
+        try {
+            mqttClient.onMessageArrived = null;
+            mqttClient.onConnectionLost = null;
+            if (mqttClient.isConnected()) mqttClient.disconnect();
+        } catch (e) {}
+        mqttClient = null;
+    }
+    mqttConnected = false; mqttConnecting = false;
+    if (mqttReconnectTimer) { clearTimeout(mqttReconnectTimer); mqttReconnectTimer = null; }
+}
+
+function publishCommand(cmd) {
+    if (!mqttClient || !mqttConnected) return false;
+    try {
+        const msg = new Paho.MQTT.Message(cmd);
+        msg.destinationName = MQTT_CONFIG.controlTopic;
+        msg.qos = 1;
+        mqttClient.send(msg);
+        return true;
+    } catch (e) { return false; }
+}
+
+function enterRemoteMode() {
+    currentMode = 'remote';
+    localBase = null;
+    updateModeBadge();
+    showScreen('dashboard');
+    stopLocalPolling();
+    connectMqtt();
+    refreshSettingsFromESP();
+    updateVoiceUI();
+}
+
+function switchToRemote() { stopLocalPolling(); enterRemoteMode(); }
+
+/* ============================================================
+   UNIFIED COMMAND SEND
+   ============================================================ */
+async function sendCommand(cmd) {
+    if (currentMode === 'local' && localBase) return sendLocalCommand(cmd);
+    if (currentMode === 'remote') return publishCommand(cmd);
+    showMessage('Not connected', true);
+    return false;
+}
+
+async function sendLocalCommand(cmd) {
+    let url = null;
+    if (cmd.startsWith('SPEED_')) {
+        url = localBase + '/api/speed?value=' + encodeURIComponent(cmd.substring(6));
+    } else {
+        const map = {
+            'FAN_ON': '/api/on', 'FAN_OFF': '/api/off',
+            'L1_ON': '/api/l1on', 'L1_OFF': '/api/l1off',
+            'L2_ON': '/api/l2on', 'L2_OFF': '/api/l2off'
+        };
+        if (map[cmd]) url = localBase + map[cmd];
+    }
+    if (!url) return false;
+    try {
+        const res = await fetchWithTimeout(url, {}, 2500);
+        if (res.ok) { applyState(await res.json()); return true; }
+    } catch (e) { bumpPollFailure(); }
+    return false;
+}
+
+/* ============================================================
+   SETUP
+   ============================================================ */
+function loadUserName() {
+    const saved = localStorage.getItem('smartHomeUserName') || '';
+    if (saved) {
+        nameInput.value = saved;
+        greeting.textContent = '👋 Welcome back, ' + saved + '!';
+    }
+}
+function saveUserName() {
+    const name = nameInput.value.trim();
+    if (!name) { showMessage('Please enter your name', true); return; }
+    localStorage.setItem('smartHomeUserName', name);
+    greeting.textContent = '👋 Welcome, ' + name + '!';
+    stepName.classList.add('completed');
+    showMessage('✅ Name saved');
+    updateSetupButtons();
+}
+function updateSetupButtons() {
+    const hasName = !!localStorage.getItem('smartHomeUserName');
+    continueBtn.style.display = 'none';
+    skipRemoteBtn.style.display = 'none';
+    if (!hasName) return;
+    if (setupESPFound) {
+        continueBtn.style.display = 'block';
+        continueBtn.textContent = '→ Continue to Control';
+    } else {
+        const hasHomeWifi = !!localStorage.getItem('espWifiSsid');
+        if (hasHomeWifi) skipRemoteBtn.style.display = 'block';
+    }
+}
+function setHotspotState(state) {
+    hotspotCard.className = 'hotspot-status ' + state;
+    if (state === 'scanning') {
+        hotspotCard.querySelector('.hs-icon').innerHTML = '<div class="spinner"></div>';
+        hsTitle.textContent = 'Searching for device...';
+        hsSub.textContent = 'Scanning Smart Home network';
+    } else if (state === 'found') {
+        hotspotCard.querySelector('.hs-icon').innerHTML = '✅';
+        hsTitle.textContent = 'Device found!';
+        hsSub.textContent = 'Ready to connect';
+        stepWifi.classList.add('completed');
+    } else {
+        hotspotCard.querySelector('.hs-icon').innerHTML = '❌';
+        hsTitle.textContent = 'Device not found';
+        hsSub.textContent = 'Make sure phone is on "Smart Home" WiFi';
+    }
+}
+async function detectESPForSetup() {
+    setHotspotState('scanning');
+    setupESPFound = false; setupESPBase = null; setupESPData = null;
+    updateSetupButtons();
+    const local = await probeLocal();
+    if (local) {
+        setupESPFound = true;
+        setupESPBase = local.base;
+        setupESPData = local.data;
+        localBase = local.base;
+        applyState(local.data);
+        setHotspotState('found');
+        updateSetupButtons();
+        return true;
+    }
+    setHotspotState('not-found');
+    updateSetupButtons();
+    return false;
+}
+
+/* ============================================================
+   BOOT
+   ============================================================ */
+async function boot() {
+    loadSavedState();
+    loadUserName();
+    initVoiceSupport();
+    updateVoiceUI();
+    updateVoiceLangButton();
+
+    const hasName = !!localStorage.getItem('smartHomeUserName');
+    const setupCompleted = localStorage.getItem('setupCompleted') === 'true';
+    if (stepName && hasName) stepName.classList.add('completed');
+
+    if (!hasName || !setupCompleted) {
+        hideLoading();
+        showScreen('setup');
+        updateSetupButtons();
+        detectESPForSetup();
+        return;
+    }
+
+    loadingText.textContent = 'Connecting to Smart Home...';
+    showScreen('dashboard');
+    updateModeBadge();
+
+    const local = await probeLocal();
+    if (local) { hideLoading(); enterLocalMode(local); return; }
+
+    loadingText.textContent = 'Connecting via cloud...';
+    currentMode = 'remote';
+    updateModeBadge();
+    connectMqtt();
+    const start = Date.now();
+    while (Date.now() - start < 5000) {
+        await sleep(300);
+        if (mqttConnected) break;
+    }
+    hideLoading();
+    if (!mqttConnected) showMessage('⚠️ Could not reach device', true, 4000);
+    refreshSettingsFromESP();
+    updateVoiceUI();
+}
+
+/* ============================================================
+   VOICE CONTROL — Always Listening + Wake Word
+   ============================================================ */
+function initVoiceSupport() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    voiceSupported = !!SR;
+    if (!voiceSupported) {
+        voiceBtn.classList.add('unsupported');
+        voiceBtn.title = 'Voice not supported in this browser';
+    }
+}
+
+function initVoiceRecognition() {
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SR) return false;
+
+    voiceRecognition = new SR();
+    voiceRecognition.continuous = false;
+    voiceRecognition.interimResults = false;
+    voiceRecognition.lang = voiceLang;
+    voiceRecognition.maxAlternatives = 5;
+
+    voiceRecognition.onstart = () => {
+        isVoiceListening = true;
+        updateVoiceUI();
+    };
+
+    voiceRecognition.onend = () => {
+        isVoiceListening = false;
+        updateVoiceUI();
+        if (alwaysListening && !manualStop && currentMode !== null) {
+            if (restartTimer) clearTimeout(restartTimer);
+            restartTimer = setTimeout(() => {
+                restartTimer = null;
+                if (alwaysListening && !manualStop && currentMode !== null) {
+                    startRecognition();
+                }
+            }, 500);
+        }
+    };
+
+    voiceRecognition.onerror = (e) => {
+        isVoiceListening = false;
+        updateVoiceUI();
+
+        if (e.error === 'no-speech' || e.error === 'aborted') {
+            if (alwaysListening && !manualStop) return;
+            if (e.error === 'no-speech') {
+                showMessage('❌ No speech detected', true, 2000);
+            }
+            return;
+        }
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+            showMessage('❌ Microphone permission denied', true, 4000);
+            stopAlwaysListening();
+            return;
+        }
+        if (e.error === 'network') {
+            showMessage('❌ Network error — check internet', true, 3000);
+            return;
+        }
+        if (e.error === 'audio-capture') {
+            showMessage('❌ No microphone found', true, 3000);
+            stopAlwaysListening();
+            return;
+        }
+        console.warn('Voice error:', e.error);
+    };
+
+    voiceRecognition.onresult = (e) => {
+        const result = e.results[0];
+        const transcript = result[0].transcript.trim();
+        handleVoiceResult(transcript, result);
+    };
+
+    return true;
+}
+
+function startRecognition() {
+    if (!voiceSupported) return;
+    if (currentMode === null) return;
+    if (isVoiceListening) return;
+    if (!voiceRecognition) {
+        if (!initVoiceRecognition()) return;
+    }
+    voiceRecognition.lang = voiceLang;
+    try {
+        voiceRecognition.start();
+    } catch (e) {
+        console.warn('Recognition start failed:', e);
+        if (alwaysListening && !manualStop) {
+            if (restartTimer) clearTimeout(restartTimer);
+            restartTimer = setTimeout(startRecognition, 1500);
+        }
+    }
+}
+
+function toggleVoice() {
+    if (!voiceSupported) {
+        showMessage('❌ Voice not supported in this browser', true, 3500);
+        return;
+    }
+    if (currentMode === null) {
+        showMessage('⚠️ Connect to device first', true, 3000);
+        return;
+    }
+
+    if (alwaysListening) {
+        if (manualStop) {
+            manualStop = false;
+            startRecognition();
+        } else {
+            manualStop = true;
+            if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
+            if (voiceRecognition && isVoiceListening) {
+                try { voiceRecognition.stop(); } catch (e) {}
+            }
+        }
+        updateVoiceUI();
+        return;
+    }
+
+    if (isVoiceListening) {
+        try { voiceRecognition.stop(); } catch (e) {}
+    } else {
+        startRecognition();
+    }
+}
+
+function startAlwaysListening() {
+    if (!voiceSupported) { showMessage('❌ Voice not supported', true); return; }
+    if (currentMode === null) { showMessage('⚠️ Connect to device first', true, 3000); return; }
+    alwaysListening = true;
+    manualStop = false;
+    localStorage.setItem('alwaysListening', 'true');
+    updateVoiceUI();
+    startRecognition();
+    showMessage('🎤 Always Listening ON');
+}
+
+function stopAlwaysListening() {
+    alwaysListening = false;
+    manualStop = false;
+    localStorage.setItem('alwaysListening', 'false');
+    if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
+    if (voiceRecognition && isVoiceListening) {
+        try { voiceRecognition.stop(); } catch (e) {}
+    }
+    updateVoiceUI();
+    showMessage('🎤 Always Listening OFF');
+}
+
+function updateVoiceUI() {
+    voiceBtn.classList.remove('listening', 'always-on', 'paused');
+    if (alwaysListening) {
+        voiceBtn.classList.add('always-on');
+        if (manualStop) voiceBtn.classList.add('paused');
+        if (isVoiceListening) voiceBtn.classList.add('listening');
+    } else if (isVoiceListening) {
+        voiceBtn.classList.add('listening');
+    }
+
+    if (isVoiceListening) {
+        voiceIndicator.classList.add('active');
+        if (requireWakeWord && !isAwake) {
+            voiceIndicatorText.textContent = 'Say "Hey Smart" to wake...';
+        } else if (requireWakeWord && isAwake) {
+            voiceIndicatorText.textContent = '👋 Listening for command...';
+        } else {
+            voiceIndicatorText.textContent = 'Listening...';
+        }
+    } else {
+        voiceIndicator.classList.remove('active');
+    }
+
+    if (alwaysListening && currentMode !== null) {
+        alwaysListeningBadge.classList.add('active');
+        if (manualStop) {
+            alwaysListeningBadge.classList.add('paused');
+            alwaysListeningText.textContent = 'Always Listening — PAUSED (tap 🎤)';
+        } else {
+            alwaysListeningBadge.classList.remove('paused');
+            alwaysListeningText.textContent = 'Always Listening' + (requireWakeWord ? ' — Say "Hey Smart"' : '');
+        }
+    } else {
+        alwaysListeningBadge.classList.remove('active', 'paused');
+    }
+
+    if (isAwake) wakeIndicator.classList.add('active');
+    else wakeIndicator.classList.remove('active');
+
+    if (alwaysListenBtn) {
+        alwaysListenBtn.textContent = 'Always Listening: ' + (alwaysListening ? 'ON' : 'OFF');
+        alwaysListenBtn.classList.toggle('active-on', alwaysListening);
+    }
+    if (wakeWordBtn) {
+        wakeWordBtn.textContent = 'Require "Hey Smart": ' + (requireWakeWord ? 'ON' : 'OFF');
+        wakeWordBtn.classList.toggle('active-on', requireWakeWord);
+    }
+}
+
+function handleVoiceResult(transcript, result) {
+    const text = transcript.toLowerCase();
+
+    // Wake word check
+    if (requireWakeWord && !isAwake) {
+        const wakeWords = ['hey smart', 'smart home', 'হেই স্মার্ট', 'স্মার্ট হোম', 'hē smārṭ', 'smārṭ hōm'];
+        const isWake = wakeWords.some(w => text.includes(w));
+        if (isWake) {
+            isAwake = true;
+            updateVoiceUI();
+            if (wakeTimeout) clearTimeout(wakeTimeout);
+            wakeTimeout = setTimeout(() => {
+                isAwake = false;
+                updateVoiceUI();
+            }, 15000);
+            return;
+        }
+        // Not awake - show hint if it looks like a command
+        const looksLikeCommand = /(fan|ফ্যান|পাখা|light|লাইট|বাল্ব|বাতি|speed|স্পিড|গতি|on|off|চালু|বন্ধ|অফ|অন)/i.test(text);
+        if (looksLikeCommand) {
+            const now = Date.now();
+            if (now - lastWakeHintTime > 4000) {
+                lastWakeHintTime = now;
+                showMessage('🔔 Say "Hey Smart" first', false, 1500);
+            }
+        }
+        return;
+    }
+
+    // Try all alternatives
+    let handled = false;
+    let matched = null;
+    for (let i = 0; i < result.length; i++) {
+        const t = result[i].transcript.trim();
+        if (handleVoiceCommand(t)) {
+            handled = true;
+            matched = t;
+            break;
+        }
+    }
+
+    if (handled) {
+        showMessage('🎤 Heard: "' + matched + '"', false, 2000);
+        if (requireWakeWord) {
+            isAwake = false;
+            if (wakeTimeout) clearTimeout(wakeTimeout);
+            updateVoiceUI();
+        }
+    } else {
+        showMessage('❌ Unknown: "' + transcript + '"', true, 3000);
+    }
+}
+
+/* ============================================================
+   VOICE COMMAND PARSER — Comprehensive Keyword-Based
+   Supports: Bangla, English, mixed, suffixes, digits
+   ============================================================ */
+function handleVoiceCommand(rawText) {
+    if (!rawText) return false;
+
+    let text = rawText.toLowerCase().trim();
+
+    // Convert ALL digit scripts to ASCII
+    const digitMap = {
+        '০':'0','১':'1','২':'2','৩':'3','৪':'4','৫':'5','৬':'6','৭':'7','৮':'8','৯':'9',
+        '०':'0','१':'1','२':'2','३':'3','४':'4','५':'5','६':'6','७':'7','८':'8','९':'9'
+    };
+    text = text.replace(/[০-৯०-९]/g, ch => digitMap[ch] || ch);
+
+    // Remove punctuation
+    const clean = text.replace(/[.,!?;:।]/g, ' ');
+
+    // === OFF patterns (English + Bangla + transliterated) ===
+    const offPatterns = [
+        /\boff\b/i, /\bstop\b/i, /\bshut\b/i, /\bkill\b/i, /\bclose\b/i,
+        /বন্ধ/, /অফ/, /স্টপ/, /নিভা/, /নিভাও/, /নিভিয়ে/, /নিভে/, /বন্দ/, /ওফ/,
+        /bondho/i, /band\s*kor/i, /off\s*kor/i, /stop\s*kor/i,
+        /শাট\s*ডাউন/, /শাটডাউন/
+    ];
+
+    // === ON patterns ===
+    const onPatterns = [
+        /\bon\b/i, /\bstart\b/i, /\bopen\b/i, /\bplay\b/i,
+        /চালু/, /অন/, /স্টার্ট/, /জ্বালা/, /জ্বালাও/, /জ্বালিয়ে/, /জ্বাল/,
+        /chalu/i, /on\s*kor/i, /start\s*kor/i, /jala/i, /jalao/i, /jaliye/i
+    ];
+
+    // === Device patterns ===
+    const fanPatterns = [
+        /\bfan\b/i, /ফ্যান/, /পাখা/, /পাখাটা/, /পাখাটি/, /ফ্যানটা/, /ফ্যানটি/,
+        /ফযান/, /ফেন/, /প্যান/, /pakha/i
+    ];
+
+    const lightPatterns = [
+        /\blight\b/i, /\bbulb\b/i, /\blamp\b/i, /লাইট/, /বাল্ব/, /বাতি/,
+        /লাইটটা/, /লাইটটি/, /লাইটগুলো/, /batti/i, /balti/i
+    ];
+
+    const light1Patterns = [
+        /\blight\s*1\b/i, /\blight\s*one\b/i, /\b1st\s*light\b/i, /\bfirst\s*light\b/i,
+        /লাইট\s*1/, /লাইট\s*এক/, /লাইট\s*ওয়ান/, /লাইট\s*নাম্বার\s*1/, /প্রথম\s*লাইট/,
+        /light\s*number\s*1/i, /light\s*no\s*1/i, /\bl1\b/i
+    ];
+
+    const light2Patterns = [
+        /\blight\s*2\b/i, /\blight\s*two\b/i, /\b2nd\s*light\b/i, /\bsecond\s*light\b/i,
+        /লাইট\s*2/, /লাইট\s*দুই/, /লাইট\s*টু/, /লাইট\s*নাম্বার\s*2/, /দ্বিতীয়\s*লাইট/,
+        /light\s*number\s*2/i, /light\s*no\s*2/i, /\bl2\b/i
+    ];
+
+    const allPatterns = [
+        /\ball\b/i, /\beverything\b/i, /\bboth\b/i, /সব/, /সবকিছু/, /সবগুলো/,
+        /দুটো/, /দুইটাই/, /দুটোই/, /shob/i, /shob\s*kichu/i
+    ];
+
+    const speedPatterns = [
+        /\bspeed\b/i, /স্পিড/, /গতি/, /স্পীড/, /বেগ/,
+        /বাড়াও/, /কমাও/, /বাড়িয়ে/, /কমিয়ে/, /জোরে/, /ধীরে/,
+        /\bup\b/i, /\bdown\b/i, /increase/i, /decrease/i, /faster/i, /slower/i
+    ];
+
+    const hasOff = offPatterns.some(p => p.test(clean));
+    const hasOn = onPatterns.some(p => p.test(clean));
+    const hasFan = fanPatterns.some(p => p.test(clean));
+    const hasLight = lightPatterns.some(p => p.test(clean));
+    const hasLight1 = light1Patterns.some(p => p.test(clean));
+    const hasLight2 = light2Patterns.some(p => p.test(clean));
+    const hasAll = allPatterns.some(p => p.test(clean));
+    const hasSpeed = speedPatterns.some(p => p.test(clean));
+
+    const numMatch = clean.match(/(\d{1,3})/);
+    const num = numMatch ? parseInt(numMatch[1]) : null;
+
+    // === ROUTING ===
+
+    // 1. Speed up/down (with or without number)
+    if (hasSpeed || hasFan) {
+        if (/(up|increase|বাড়|বাড়াও|বাড়িয়ে|জোরে|বেগ\s*বাড়|আপ|faster|চড়াও)/i.test(clean)) {
+            const inc = (num !== null && num >= 1 && num <= 100) ? num : 10;
+            const newSpeed = Math.min(100, (currentState.fanSpeed || 50) + inc);
+            sendCommand('SPEED_' + newSpeed);
+            fanSlider.value = newSpeed;
+            speedPercent.textContent = newSpeed + '%';
+            return true;
+        }
+        if (/(down|decrease|কম|কমাও|কমিয়ে|ধীরে|বেগ\s*কম|ডাউন|slower|নামাও)/i.test(clean)) {
+            const dec = (num !== null && num >= 1 && num <= 100) ? num : 10;
+            const newSpeed = Math.max(0, (currentState.fanSpeed || 50) - dec);
+            sendCommand('SPEED_' + newSpeed);
+            fanSlider.value = newSpeed;
+            speedPercent.textContent = newSpeed + '%';
+            return true;
+        }
+    }
+
+    // 2. Absolute speed with number (speed/fan + number)
+    if (num !== null && num >= 0 && num <= 100 && (hasSpeed || hasFan)) {
+        sendCommand('SPEED_' + num);
+        fanSlider.value = num;
+        speedPercent.textContent = num + '%';
+        return true;
+    }
+
+    // 3. All on/off
+    if (hasAll) {
+        if (hasOff) {
+            sendCommand('FAN_OFF');
+            sendCommand('L1_OFF');
+            sendCommand('L2_OFF');
+            return true;
+        }
+        if (hasOn) {
+            sendCommand('FAN_ON');
+            sendCommand('L1_ON');
+            sendCommand('L2_ON');
+            return true;
+        }
+    }
+
+    // 4. Fan commands
+    if (hasFan) {
+        if (hasOff) { sendCommand('FAN_OFF'); return true; }
+        if (hasOn) { sendCommand('FAN_ON'); return true; }
+        if (num !== null && num >= 0 && num <= 100) {
+            sendCommand('SPEED_' + num);
+            fanSlider.value = num;
+            speedPercent.textContent = num + '%';
+            return true;
+        }
+    }
+
+    // 5. Light 1 specific
+    if (hasLight1) {
+        if (hasOff) { sendCommand('L1_OFF'); return true; }
+        if (hasOn) { sendCommand('L1_ON'); return true; }
+    }
+
+    // 6. Light 2 specific
+    if (hasLight2) {
+        if (hasOff) { sendCommand('L2_OFF'); return true; }
+        if (hasOn) { sendCommand('L2_ON'); return true; }
+    }
+
+    // 7. Generic light (no specific number)
+    if (hasLight && !hasLight1 && !hasLight2) {
+        if (hasOff) { sendCommand('L1_OFF'); sendCommand('L2_OFF'); return true; }
+        if (hasOn) { sendCommand('L1_ON'); sendCommand('L2_ON'); return true; }
+    }
+
+    // 8. Fallback: pure number → speed
+    if (num !== null && num >= 0 && num <= 100 && !hasLight && !hasAll) {
+        sendCommand('SPEED_' + num);
+        fanSlider.value = num;
+        speedPercent.textContent = num + '%';
+        return true;
+    }
+
+    // 9. Fallback: off without device → all off
+    if (hasOff && !hasFan && !hasLight) {
+        sendCommand('FAN_OFF');
+        sendCommand('L1_OFF');
+        sendCommand('L2_OFF');
+        return true;
+    }
+
+    // 10. Fallback: on without device → all on
+    if (hasOn && !hasFan && !hasLight) {
+        sendCommand('FAN_ON');
+        sendCommand('L1_ON');
+        sendCommand('L2_ON');
+        return true;
+    }
+
+    return false;
+}
+
+/* ============================================================
+   VOICE LANGUAGE
+   ============================================================ */
+function updateVoiceLangButton() {
+    const labels = { 'en-US': 'English', 'bn-BD': 'বাংলা (Bengali)', 'hi-IN': 'हिंदी (Hindi)' };
+    if (voiceLangBtn) voiceLangBtn.textContent = 'Language: ' + (labels[voiceLang] || voiceLang);
+}
+function cycleVoiceLang() {
+    const langs = ['en-US', 'bn-BD', 'hi-IN'];
+    const idx = langs.indexOf(voiceLang);
+    voiceLang = langs[(idx + 1) % langs.length];
+    localStorage.setItem('voiceLang', voiceLang);
+    if (voiceRecognition) voiceRecognition.lang = voiceLang;
+    updateVoiceLangButton();
+    const labels = { 'en-US': 'English', 'bn-BD': 'Bengali', 'hi-IN': 'Hindi' };
+    showMessage('🎤 Voice language: ' + labels[voiceLang]);
+}
+
+/* Page visibility — pause when hidden, resume when visible */
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+        if (voiceRecognition && isVoiceListening) {
+            try { voiceRecognition.stop(); } catch (e) {}
+        }
+        if (restartTimer) { clearTimeout(restartTimer); restartTimer = null; }
+    } else {
+        if (alwaysListening && !manualStop && currentMode !== null) {
+            setTimeout(startRecognition, 800);
+        }
+    }
+});
+
+/* ============================================================
+   SETTINGS — Remote Access
+   ============================================================ */
+function updateRemoteStatusCard() {
+    const espWifiSsid = localStorage.getItem('espWifiSsid');
+    if (espWifiSsid) {
+        remoteStatusCard.classList.add('configured');
+        remoteStatusText.innerHTML = `<strong>✅ Configured: ${espWifiSsid}</strong><br>You can control from anywhere.`;
+    } else {
+        remoteStatusCard.classList.remove('configured');
+        remoteStatusText.innerHTML = `<strong>Not configured.</strong><br>Connect home WiFi to control from anywhere.`;
+    }
+}
+
+function updateSettingsLockState() {
+    const isLocal = currentMode === 'local';
+    if (isLocal) {
+        connectHomeWifiBtn.disabled = false;
+        connectHomeWifiBtn.style.opacity = '1';
+        remoteWifiLockedMsg.style.display = 'none';
+    } else {
+        connectHomeWifiBtn.disabled = true;
+        connectHomeWifiBtn.style.opacity = '0.45';
+        remoteWifiLockedMsg.style.display = 'block';
+        homeWifiFormContainer.style.display = 'none';
+    }
+    irLockedMsg.style.display = isLocal ? 'none' : 'block';
+    irListContainer.style.display = isLocal ? 'block' : 'none';
+    saveIrBtn.style.display = isLocal ? 'block' : 'none';
+    sysLockedMsg.style.display = isLocal ? 'none' : 'block';
+    memToggleBtn.disabled = !isLocal;
+    wifiSafeToggleBtn.disabled = !isLocal;
+    masterResetBtn.disabled = !isLocal;
+    infoMode.textContent = currentMode === 'local' ? 'LOCAL (Direct)' :
+                          currentMode === 'remote' ? 'REMOTE (Cloud)' : '—';
+}
+
+async function refreshSettingsFromESP() {
+    updateSettingsLockState();
+    updateRemoteStatusCard();
+    if (currentMode === 'local' && localBase) {
+        try {
+            const [wifiRes, irRes, memRes, wsRes] = await Promise.all([
+                fetchWithTimeout(localBase + '/api/wifi_info', {}, 2000),
+                fetchWithTimeout(localBase + '/api/ir_codes', {}, 2000),
+                fetchWithTimeout(localBase + '/api/memorystatus', {}, 2000),
+                fetchWithTimeout(localBase + '/api/wifisafestatus', {}, 2000)
+            ]);
+            if (wifiRes.ok) {
+                const w = await wifiRes.json();
+                infoWifi.textContent = w.ssid || '—';
+                infoIp.textContent = w.connected ? (w.ip || '—') : 'Not connected';
+                if (w.ssid) homeWifiSsid.value = w.ssid;
+            }
+            if (irRes.ok) { irCodes = await irRes.json(); renderIrList(irCodes); }
+            if (memRes.ok) { memEnabled = (await memRes.json()).enabled; updateSystemToggles(); }
+            if (wsRes.ok) { wifiSafeEnabled = (await wsRes.json()).enabled; updateSystemToggles(); }
+        } catch (e) {}
+    } else {
+        infoWifi.textContent = localStorage.getItem('espWifiSsid') || '—';
+        infoIp.textContent = '—';
+    }
+}
+
+/* ============================================================
+   IR CODES
+   ============================================================ */
+const IR_TYPES = [
+    { key: 'ft', label: 'Fan Toggle' },
+    { key: 'su', label: 'Speed Up' },
+    { key: 'sd', label: 'Speed Down' },
+    { key: 'l1', label: 'Light 1' },
+    { key: 'l2', label: 'Light 2' }
+];
+function renderIrList(codes) {
+    irListContainer.innerHTML = '';
+    IR_TYPES.forEach(t => {
+        const row = document.createElement('div');
+        row.className = 'ir-item';
+        row.innerHTML =
+            '<span class="ir-name">' + t.label + '</span>' +
+            '<input type="text" class="ir-code" id="ir_' + t.key + '" value="' + (codes[t.key] || '0x00000000') + '" readonly>' +
+            '<button class="ir-learn" data-code="' + t.key + '">Learn</button>';
+        irListContainer.appendChild(row);
+    });
+    irListContainer.querySelectorAll('.ir-learn').forEach(btn => {
+        btn.onclick = () => learnIr(btn.dataset.code);
+    });
+}
+async function learnIr(type) {
+    if (currentMode !== 'local') { showMessage('Local connection required', true); return; }
+    const btn = irListContainer.querySelector('.ir-learn[data-code="' + type + '"]');
+    if (!btn || btn.classList.contains('learning')) return;
+    btn.classList.add('learning');
+    btn.textContent = '...';
+    try {
+        await fetchWithTimeout(localBase + '/api/ir_learn_start', {}, 2000);
+        let code = null;
+        for (let i = 0; i < 100; i++) {
+            await sleep(300);
+            try {
+                const res = await fetchWithTimeout(localBase + '/api/get_live_ir', {}, 2000);
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data.captured && data.code !== '0x0') { code = data.code; break; }
+                }
+            } catch (e) {}
+        }
+        try { await fetchWithTimeout(localBase + '/api/ir_learn_stop', {}, 2000); } catch (e) {}
+        if (code) {
+            const input = $('ir_' + type);
+            if (input) input.value = code;
+            showMessage('✅ Captured: ' + code);
+        } else { showMessage('❌ No IR code (timeout)', true); }
+    } catch (e) { showMessage('❌ ESP unreachable', true); }
+    btn.classList.remove('learning');
+    btn.textContent = 'Learn';
+}
+async function saveIr() {
+    if (currentMode !== 'local') { showMessage('Local connection required', true); return; }
+    const ft = $('ir_ft').value, su = $('ir_su').value, sd = $('ir_sd').value;
+    const l1 = $('ir_l1').value, l2 = $('ir_l2').value;
+    const url = localBase + '/api/save_remote?ft=' + encodeURIComponent(ft) +
+                '&su=' + encodeURIComponent(su) + '&sd=' + encodeURIComponent(sd) +
+                '&l1=' + encodeURIComponent(l1) + '&l2=' + encodeURIComponent(l2);
+    try {
+        const res = await fetchWithTimeout(url, {}, 3000);
+        if (res.ok) showMessage('✅ IR codes saved');
+        else showMessage('❌ Failed', true);
+    } catch (e) { showMessage('❌ ESP unreachable', true); }
+}
+
+/* ============================================================
+   SYSTEM TOGGLES
+   ============================================================ */
+function updateSystemToggles() {
+    memToggleBtn.textContent = 'Memory Save: ' + (memEnabled ? 'ON' : 'OFF');
+    memToggleBtn.classList.toggle('active-on', memEnabled);
+    wifiSafeToggleBtn.textContent = 'WiFi Auto: ' + (wifiSafeEnabled ? 'ON' : 'OFF');
+    wifiSafeToggleBtn.classList.toggle('active-on', wifiSafeEnabled);
+}
+async function toggleMemory() {
+    if (currentMode !== 'local') { showMessage('Local connection required', true); return; }
+    const ep = memEnabled ? '/api/memoryoff' : '/api/memoryon';
+    try {
+        await fetchWithTimeout(localBase + ep, {}, 2500);
+        memEnabled = !memEnabled;
+        updateSystemToggles();
+    } catch (e) { showMessage('ESP unreachable', true); }
+}
+async function toggleWifiSafe() {
+    if (currentMode !== 'local') { showMessage('Local connection required', true); return; }
+    const ep = wifiSafeEnabled ? '/api/wifisafeoff' : '/api/wifisafeon';
+    try {
+        await fetchWithTimeout(localBase + ep, {}, 2500);
+        wifiSafeEnabled = !wifiSafeEnabled;
+        updateSystemToggles();
+    } catch (e) { showMessage('ESP unreachable', true); }
+}
+async function masterReset() {
+    if (currentMode !== 'local') { showMessage('Local connection required', true); return; }
+    if (!confirm('⚠️ Reset ALL settings?\n\nWiFi, IR codes, saved state will be wiped.\nESP will restart.')) return;
+    try {
+        await fetchWithTimeout(localBase + '/api/masterreset', {}, 3000);
+        showMessage('ESP resetting...');
+        localStorage.removeItem('setupCompleted');
+        localStorage.removeItem('deviceState');
+        localStorage.removeItem('espWifiSsid');
+        setTimeout(() => location.reload(), 3000);
+    } catch (e) { showMessage('ESP unreachable', true); }
+}
+
+/* ============================================================
+   HOME WIFI — Connect (Optional) — IMPROVED
+   ============================================================ */
+async function saveHomeWifiAndConnect() {
+    const ssid = homeWifiSsid.value.trim();
+    const pass = homeWifiPass.value.trim();
+    if (!ssid) { showMessage('Enter WiFi name (SSID)', true); return; }
+    if (pass.length > 0 && pass.length < 8) { showMessage('Password must be 8+ chars', true); return; }
+    if (currentMode !== 'local' || !localBase) {
+        showMessage('⚠️ Connect to "Smart Home" WiFi first', true, 4000);
+        return;
+    }
+
+    showWifiStatus('📡 Sending WiFi credentials to ESP...', 'info');
+    showMessage('📡 Sending WiFi to ESP...');
+
+    // Try multiple POST formats
+    let sent = false;
+    const attempts = [
+        { ct: 'application/x-www-form-urlencoded', body: 'ssid=' + encodeURIComponent(ssid) + '&pass=' + encodeURIComponent(pass) },
+        { ct: 'application/json', body: JSON.stringify({ ssid: ssid, pass: pass }) },
+        { ct: 'application/x-www-form-urlencoded', body: 'ssid=' + encodeURIComponent(ssid) + '&password=' + encodeURIComponent(pass) },
+        { ct: 'application/x-www-form-urlencoded', body: 'ssid=' + encodeURIComponent(ssid) + '&pwd=' + encodeURIComponent(pass) },
+    ];
+
+    for (const a of attempts) {
+        try {
+            const res = await fetchWithTimeout(
+                localBase + '/api/save_wifi',
+                {
+                    method: 'POST',
+                    headers: { 'Content-Type': a.ct },
+                    body: a.body
+                },
+                6000
+            );
+            if (res.ok) { sent = true; break; }
+        } catch (e) {
+            // Try next format — ESP might be rebooting
+        }
+    }
+
+    if (!sent) {
+        showWifiStatus('❌ Failed to send WiFi config. Make sure ESP is reachable.', 'error');
+        showMessage('❌ Failed to send WiFi config', true, 4000);
+        return;
+    }
+
+    showWifiStatus('⏳ ESP connecting to ' + ssid + '... Please wait (up to 60s)', 'info');
+    showMessage('⏳ ESP connecting to ' + ssid + '...', false, 5000);
+
+    const connected = await waitForWifiConnection(WIFI_WAIT_TIMEOUT);
+    if (connected) {
+        localStorage.setItem('espWifiSsid', ssid);
+        localStorage.setItem('setupCompleted', 'true');
+        homeWifiFormContainer.style.display = 'none';
+        homeWifiPass.value = '';
+        updateRemoteStatusCard();
+        showWifiStatus('✅ Connected!', 'success');
+        showSuccessPopup(ssid);
+    } else {
+        showWifiStatus('❌ ESP could not connect. Check SSID/password. If ESP is now on home WiFi, switch phone to home WiFi and reopen app.', 'error');
+        showMessage('❌ ESP could not connect to ' + ssid, true, 6000);
+    }
+}
+
+async function waitForWifiConnection(maxMs) {
+    const start = Date.now();
+    let lastMsgTime = 0;
+    while (Date.now() - start < maxMs) {
+        await sleep(1000);
+
+        const urls = [localBase + '/api/wifi_info'];
+        if (localBase !== ESP_MDNS_URL) urls.push(ESP_MDNS_URL + '/api/wifi_info');
+
+        for (const url of urls) {
+            try {
+                const res = await fetchWithTimeout(url, {}, 2500);
+                if (res.ok) {
+                    const data = await res.json();
+                    if (data.connected) return data;
+                }
+            } catch (e) {
+                // ESP might be rebooting or unreachable
+            }
+        }
+
+        const elapsed = Math.round((Date.now() - start) / 1000);
+        if (elapsed - lastMsgTime >= 10) {
+            lastMsgTime = elapsed;
+            showWifiStatus('⏳ Still waiting... (' + elapsed + 's)', 'info');
+        }
+    }
+    return null;
+}
+
+function showSuccessPopup(ssid) {
+    successSsid.textContent = ssid || 'your home WiFi';
+    successModal.classList.add('active');
+}
+
+/* ============================================================
+   EVENT LISTENERS
+   ============================================================ */
+saveNameBtn.onclick = saveUserName;
+nameInput.addEventListener('keydown', e => { if (e.key === 'Enter') saveUserName(); });
+nameInput.addEventListener('input', () => { stepName.classList.remove('completed'); });
+
+scanBtn.onclick = () => detectESPForSetup();
+
+continueBtn.onclick = () => {
+    if (!localStorage.getItem('smartHomeUserName')) { showMessage('Please save your name first', true); return; }
+    if (setupESPFound && setupESPBase && setupESPData) {
+        localStorage.setItem('setupCompleted', 'true');
+        hideLoading();
+        enterLocalMode({ base: setupESPBase, data: setupESPData });
+    }
+};
+skipRemoteBtn.onclick = () => {
+    if (!localStorage.getItem('smartHomeUserName')) { showMessage('Please save your name first', true); return; }
+    localStorage.setItem('setupCompleted', 'true');
+    enterRemoteMode();
+};
+
+settingsBtn.onclick = () => { showScreen('settings'); refreshSettingsFromESP(); };
+backToDashBtn.onclick = () => showScreen('dashboard');
+
+/* Voice controls */
+voiceBtn.onclick = toggleVoice;
+
+alwaysListenBtn.onclick = () => {
+    if (alwaysListening) stopAlwaysListening();
+    else startAlwaysListening();
+};
+
+wakeWordBtn.onclick = () => {
+    requireWakeWord = !requireWakeWord;
+    localStorage.setItem('requireWakeWord', requireWakeWord ? 'true' : 'false');
+    updateVoiceUI();
+    showMessage(requireWakeWord ? '🔔 Wake word "Hey Smart" ON' : '🔔 Wake word OFF');
+    if (!requireWakeWord) { isAwake = false; if (wakeTimeout) clearTimeout(wakeTimeout); }
+};
+
+voiceLangBtn.onclick = cycleVoiceLang;
+voiceHelpBtn.onclick = () => voiceHelpModal.classList.add('active');
+voiceHelpCloseBtn.onclick = () => voiceHelpModal.classList.remove('active');
+voiceHelpModal.onclick = e => { if (e.target === voiceHelpModal) voiceHelpModal.classList.remove('active'); };
+
+voiceTestBtn.onclick = () => {
+    if (currentMode === null) { showMessage('⚠️ Connect to device first', true, 3000); return; }
+    showScreen('dashboard');
+    setTimeout(() => toggleVoice(), 300);
+};
+
+/* Remote WiFi */
+connectHomeWifiBtn.onclick = () => {
+    if (currentMode !== 'local') { showMessage('Connect to "Smart Home" WiFi first', true, 3500); return; }
+    homeWifiFormContainer.style.display = 'block';
+    connectHomeWifiBtn.style.display = 'none';
+    homeWifiSsid.focus();
+    if (homeWifiStatus) homeWifiStatus.style.display = 'none';
+};
+cancelHomeWifiBtn.onclick = () => {
+    homeWifiFormContainer.style.display = 'none';
+    connectHomeWifiBtn.style.display = 'block';
+    homeWifiPass.value = '';
+    if (homeWifiStatus) homeWifiStatus.style.display = 'none';
+};
+saveHomeWifiBtn.onclick = saveHomeWifiAndConnect;
+successContinueBtn.onclick = () => {
+    successModal.classList.remove('active');
+    connectHomeWifiBtn.style.display = 'block';
+    homeWifiFormContainer.style.display = 'none';
+};
+
+/* IR / System */
+saveIrBtn.onclick = saveIr;
+memToggleBtn.onclick = toggleMemory;
+wifiSafeToggleBtn.onclick = toggleWifiSafe;
+masterResetBtn.onclick = masterReset;
+
+/* Fan & Lights */
+fanOnBtn.onclick  = () => { sendCommand('FAN_ON');  showMessage('Fan ON'); };
+fanOffBtn.onclick = () => { sendCommand('FAN_OFF'); showMessage('Fan OFF'); };
+fanSlider.oninput = e => { speedPercent.textContent = e.target.value + '%'; };
+fanSlider.onchange = e => { sendCommand('SPEED_' + e.target.value); showMessage('Speed ' + e.target.value + '%'); };
+light1OnBtn.onclick  = () => { sendCommand('L1_ON');  showMessage('Light 1 ON'); };
+light1OffBtn.onclick = () => { sendCommand('L1_OFF'); showMessage('Light 1 OFF'); };
+light2OnBtn.onclick  = () => { sendCommand('L2_ON');  showMessage('Light 2 ON'); };
+light2OffBtn.onclick = () => { sendCommand('L2_OFF'); showMessage('Light 2 OFF'); };
+
+/* STARTUP */
+window.addEventListener('load', boot);
+</script>
+</body>
+</html>
